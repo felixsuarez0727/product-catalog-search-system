@@ -1,34 +1,166 @@
 # Product Catalog Search System
 
-This project implements a complete product catalog processing pipeline for a laboratory products dataset.
+A Python-based search and data-cleaning pipeline for laboratory and scientific product catalogs. It helps you turn messy supplier data into a normalized, deduplicated, and searchable catalog that supports both exact SKU lookup and semantic product search.
 
-The solution includes:
+## Table of contents
 
-- catalog normalization
-- duplicate resolution
-- HTML snapshot parsing
-- catalog merging
-- semantic search using sentence embeddings
-- an interactive command-line interface
+- [Why this project matters](#why-this-project-matters)
+- [What you can do with it](#what-you-can-do-with-it)
+- [Quick demo](#quick-demo)
+- [Quick start](#quick-start)
+- [How the project works](#how-the-project-works)
+- [Search behavior](#search-behavior)
+- [Tech stack](#tech-stack)
+- [CLI workflow](#cli-workflow)
+- [Example searches](#example-searches)
+- [Search results](#search-results)
+- [Running tests](#running-tests)
+- [Notes](#notes)
+- [Future improvements](#future-improvements)
 
-The implementation was designed to satisfy all requirements described in the technical assignment while keeping the code modular and easy to extend.
+## Why this project matters
+
+Catalogs are often inconsistent:
+
+- product names vary in writing style
+- duplicate entries appear under slightly different SKUs or labels
+- supplier HTML pages and CSV exports do not match cleanly
+- searching by natural language is harder than searching by exact model number
+
+This project solves that by combining:
+
+- normalization and deduplication
+- supplier snapshot parsing
+- metadata merging
+- exact catalog-number matching
+- semantic search using embeddings
 
 ---
 
-## Technologies
+## What you can do with it
 
-The project was developed and tested using **Python 3.12** and the following libraries:
+- normalize raw catalog data
+- detect and merge duplicate records
+- merge CSV catalog data with a manufacturer HTML snapshot
+- search by exact SKU or by natural language
+- filter results by manufacturer or category
+- build a reusable product search index from the cleaned dataset
 
-- **BeautifulSoup** – Parses the manufacturer HTML snapshot and extracts structured product information.
-- **RapidFuzz** – Performs fuzzy SKU matching to identify and correct minor typographical errors during the merge process.
-- **Sentence Transformers** – Generates semantic embeddings for products and user queries.
-- **scikit-learn** – Performs cosine similarity search over the generated embeddings to implement semantic retrieval.
-- **NumPy** – Provides efficient numerical array operations used by the embedding model and similarity search.
 ---
 
-## Data Processing Pipeline
+## Quick demo
 
+The project ships with an interactive CLI. The flow is intentionally simple: first build the index, then search, then optionally filter by manufacturer and category.
+
+### Step 1: Build the search index
+
+```text
+$ python main.py
+
+============================================================
+Product Catalog Build and Search
+============================================================
+1. Build search index
+2. Search products
+3. Exit
+
+Select an option (number): 1
+
+Search index successfully built.
 ```
+
+This step runs the full preprocessing pipeline: normalization, duplicate resolution, snapshot merge, and embedding generation.
+
+### Step 2: Search by concept
+
+```text
+============================================================
+Hybrid Product Search
+============================================================
+Type 'back' to return to the main menu.
+
+Search: PCR reagents
+Manufacturer (optional):
+Category (optional):
+```
+
+The user can search by natural language instead of only by exact catalog number. The system ranks the most relevant matches using semantic similarity.
+
+### Step 3: Filter and inspect results
+
+```text
+Found 5 result(s)
+
+------------------------------------------------------------
+#1
+SKU          : CH-10160
+Name         : PCR Master Mix
+Manufacturer : Novagen
+Category     : Molecular Biology
+Score        : 0.923
+Reason       : High semantic similarity.
+```
+
+This final step shows the ranked results, including the score and explanation for each match. A user can also narrow the results with manufacturer and category filters.
+
+---
+
+## Quick start
+
+### Prerequisites
+
+- Python 3.9–3.13
+- Git
+
+> The project has been tested with Python 3.12.
+
+### 1. Clone the repository
+
+```bash
+git clone <repository-url>
+cd <repository-name>
+```
+
+### 2. Create a virtual environment
+
+```bash
+python -m venv venv
+```
+
+### 3. Activate the environment
+
+Windows:
+
+```bash
+venv\Scripts\activate
+```
+
+Linux / macOS:
+
+```bash
+source venv/bin/activate
+```
+
+### 4. Install dependencies
+
+```bash
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+> On Windows, the first install of `sentence-transformers` may fail because of path-length issues. If that happens, rerun the same command or clone the project into a shorter path such as `C:\dev\project`.
+
+### 5. Run the app
+
+```bash
+python main.py
+```
+
+---
+
+## How the project works
+
+```text
 Catalog CSV
      │
      ▼
@@ -44,10 +176,7 @@ Validate product name similarity
 Merge confirmed duplicates
      │
      ▼
-Write normalized catalog
-     │
-     ▼
-Parse manufacturer snapshot
+Parse manufacturer HTML snapshot
      │
      ▼
 Merge both data sources
@@ -56,201 +185,94 @@ Merge both data sources
 Generate semantic embeddings
      │
      ▼
-Interactive hybrid search
+Search by SKU or natural language
 ```
 
----
+### Core processing steps
 
-## Duplicate Resolution
-Products are grouped by catalog number (SKU).
+1. Catalog normalization
+   - standardizes names and identifiers
+   - fills missing values where possible
+   - reduces inconsistencies across rows
 
-For duplicate entries:
-- The most complete textual information is preserved.
-- The lowest available price is selected.
-- Missing values are filled from other duplicate records.
-- A warning is logged when duplicate records contain different prices.
+2. Duplicate resolution
+   - groups products by catalog number
+   - preserves the richest information
+   - keeps the lowest available price
+   - logs conflicting values for review
 
----
+3. Snapshot merge
+   - matches supplier HTML records with the normalized catalog
+   - supports exact and fuzzy SKU matching
+   - keeps catalog-only or snapshot-only results separated
 
-## Snapshot Merge
-
-Products from the HTML snapshot are matched using the catalog number.
-
-### Matching strategy
-
-1. Exact SKU match.
-2. Fuzzy SKU matching (RapidFuzz) to detect minor typographical errors.
-3. Merge additional product information into the normalized catalog.
-
-Products found only in the catalog remain available for search.
-Products found only in the manufacturer snapshot are reported separately and are not automatically inserted into the catalog.
+4. Semantic search
+   - converts queries to embeddings with `sentence-transformers/all-MiniLM-L6-v2`
+   - compares them against product embeddings using cosine similarity
+   - returns the best matches with relevance scores
 
 ---
 
-## Semantic Search
-The search engine performs two different strategies.
+## Search behavior
 
-### 1. Exact Search
-If the query matches a catalog number exactly:
+The system supports two search modes:
 
-```
+### 1. Exact SKU lookup
+
+If the user types a catalog number such as:
+
+```text
 CH-10160
 ```
 
-the corresponding product is immediately returned.
+it is matched directly against the product catalog and returned immediately.
+
+### 2. Semantic query search
+
+If the query is not an exact SKU, the system creates a vector embedding and compares it to the catalog embeddings. The result is a ranked list of the most relevant products, optionally filtered by manufacturer or category.
 
 ---
 
-### 2. Semantic Search
+## Tech stack
 
-Otherwise the query is converted into an embedding using
+The project is built with Python 3.12 and uses:
 
-```
-sentence-transformers/all-MiniLM-L6-v2
-```
-
-The embedding is compared against every product embedding using cosine similarity.
-
-The best matches are returned together with
-
-- similarity score
-- relevance explanation
+- **BeautifulSoup** – parses the HTML snapshot and extracts structured product information
+- **RapidFuzz** – performs fuzzy SKU matching for minor formatting errors
+- **Sentence Transformers** – generates embeddings for product records and search queries
+- **scikit-learn** – calculates cosine similarity for ranked search results
+- **NumPy** – handles efficient numeric operations behind the search workflow
 
 ---
 
-## Search Workflow
+## CLI workflow
 
-```
-User query
-     │
-     ▼
-    SKU?
-     │
- ┌───┴─────────┐
- │             │
-Yes           No
- │             │
- ▼             ▼
-Exact      Embedding
-Match          │
-               ▼
-      Cosine similarity
-               │
-               ▼
-      Manufacturer filter
-               │
-               ▼
-         Category filter
-               │
-               ▼
-         Ranked results
-```
+### Build search index
 
----
+Option 1 runs the full preprocessing pipeline:
 
-## Prerequisites
+- normalizes the catalog
+- detects and merges duplicate products
+- parses the manufacturer HTML snapshot
+- merges the two data sources
+- generates semantic embeddings
+- builds the searchable index
 
-- **Python 3.9–3.13**
-     > **Note:** The project has been tested with Python 3.12. At the time of development, some dependencies (e.g. scikit-learn) were not yet compatible with Python 3.14.
-- **Git**
----
+### Search products
 
-## Installation
+Option 2 lets the user search by:
 
-### 1. Clone the repository
+- catalog number (SKU)
+- natural language query
+- manufacturer filter
+- category filter
 
-```bash
-git clone <repository-url>
-cd <repository-name>
-```
-
-### 2. Create a virtual environment
-
-```bash
-python -m venv venv
-```
-
-### 3. Activate the virtual environment
-
-**Windows**
-
-```bash
-venv\Scripts\activate
-```
-
-**Linux / macOS**
-
-```bash
-source venv/bin/activate
-```
-
-### 4. Upgrade pip
-
-```bash
-python -m pip install --upgrade pip
-```
-
-### 5. Install the project dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-> **Note (Windows):** Installing `sentence-transformers` (PyTorch) may fail on the first attempt due to Windows path length limitations (`WinError 206`). If this happens, simply rerun:
->
-> ```bash
-> pip install -r requirements.txt
-> ```
->
-> Alternatively, clone the project into a shorter path (e.g., `C:\dev\project`) or enable Windows long paths.
-
----
-
-## Running
-
-Run the application:
-
-```bash
-python main.py
-```
-
-The application provides an interactive command-line interface (CLI):
-
-```text
-============================================================
-Hybrid Product Search
-============================================================
-
-1. Build search index
-2. Search products
-3. Exit
-```
-
-### Build Search Index
-
-Option **1** executes the complete preprocessing pipeline:
-
-- Normalize the catalog
-- Detect and merge duplicate products
-- Parse the manufacturer HTML snapshot
-- Merge both data sources
-- Generate semantic embeddings
-- Build the search index
-
-The search index is built once and can then be reused for multiple searches during the same execution.
-
----
-
-### Search Products
-
-Option **2** allows searching by catalog number (SKU) or natural language.
-
-The user may also optionally filter the results by manufacturer and/or category.
+Example:
 
 ```text
 Search: PCR reagents
-Manufacturer (optional):
-Category (optional):
+Manufacturer (optional): Novagen
+Category (optional): Molecular Biology
 ```
 
 To return to the main menu:
